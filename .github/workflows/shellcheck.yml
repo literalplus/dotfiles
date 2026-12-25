@@ -9,11 +9,49 @@ permissions: {}
 jobs:
   shellcheck:
     name: Shellcheck
-    runs-on: ubuntu-latest
+    runs-on: ci-runners
+    container:
+      image: node:26-trixie
     steps:
       - uses: actions/checkout@v3
+      - name: Install ShellCheck
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends shellcheck
+          rm -rf /var/lib/apt/lists/*
       - name: Run ShellCheck
-        uses: ludeeus/action-shellcheck@master
-        with:
-          check_together: 'yes'
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=()
+          while IFS= read -r -d '' file; do
+            files+=("$file")
+          done < <(find . \
+            ! -path './.git/*' ! -name '*.go' ! -path '*/mvnw' \
+            -type f \( \
+              -name '*.bash' -o -name '.bashrc' -o -name 'bashrc' \
+              -o -name '.bash_aliases' -o -name '.bash_completion' \
+              -o -name '.bash_login' -o -name '.bash_logout' \
+              -o -name '.bash_profile' -o -name 'bash_profile' \
+              -o -name '*.ksh' -o -name 'suid_profile' \
+              -o -name '*.zsh' -o -name '.zlogin' -o -name 'zlogin' \
+              -o -name '.zlogout' -o -name 'zlogout' \
+              -o -name '.zprofile' -o -name 'zprofile' \
+              -o -name '.zsenv' -o -name 'zsenv' -o -name '.zshrc' \
+              -o -name 'zshrc' -o -name '*.sh' \
+              -o -path '*/.profile' -o -path '*/profile' \
+              -o -name '*.shlib' \
+            \) -print0)
+
+          while IFS= read -r -d '' file; do
+            if head -n1 "$file" | grep -Eqs '^#! */[^ ]*/(env *)?[abk]*sh'; then
+              files+=("$file")
+            fi
+          done < <(find . \
+            ! -path './.git/*' ! -name '*.go' ! -path '*/mvnw' \
+            -type f ! -name '*.*' -perm /111 -print0)
+
+          if ((${#files[@]})); then
+            shellcheck --format=gcc "${files[@]}"
+          fi
 
